@@ -1,4 +1,11 @@
+use std::{
+    collections::VecDeque,
+    env, fs,
+    path::{Path, PathBuf},
+};
+
 use gpui_kit::{
+    AsyncApp, WeakEntity,
     base::Disableable,
     component::{
         Icon, IconName, Sizable,
@@ -6,36 +13,80 @@ use gpui_kit::{
     },
     div,
     prelude::*,
-    px, rgb,
+    px, rgb, text,
 };
-use rfd::FileDialog;
+use rfd::AsyncFileDialog;
 use tracing::{debug, error};
+#[derive(Debug, Default)]
+struct Music {
+    pub title: String,
+    pub path: PathBuf,
+}
 #[derive(Default)]
 pub struct AppView {
     searching: bool,
+    current_music: Option<Music>,
+    next: VecDeque<Music>,
+    prev: Vec<Music>,
 }
 impl AppView {
-    fn inspect_dir(&mut self, cx: &mut Context<Self>) {
+    fn select_dir(&mut self, cx: &mut Context<Self>) {
         self.searching = true;
+        let mut home_path: PathBuf = PathBuf::from("");
+        if let Some(path) = env::home_dir() {
+            home_path = path;
+        }
+        debug!("{:#?}", home_path);
         cx.notify();
-        let files = cx.background_spawn(async {
-            FileDialog::new()
-                .add_filter("text", &["txt", "rs"])
-                .add_filter("rust", &["rs", "toml"])
-                .set_directory("/home/")
-                .pick_file()
-        });
         cx.spawn(async move |this, cx| {
-            let file = files.await;
+            let dir = AsyncFileDialog::new()
+                .set_directory(home_path)
+                .pick_folder()
+                .await;
+            debug!("{:#?}", dir);
+            if let Some(dir) = dir {
+                let dir = dir.path();
+                AppView::visit_dir(dir, cx, &this);
+            }
             if let Err(err) = this.update_in(cx, |this, _window, cx| {
+                this.current_music = this.next.pop_front();
                 this.searching = false;
                 cx.notify();
             }) {
                 error!("Error updating 'searching' while file picking: {err}");
             };
-            debug!("{:#?}", file);
         })
         .detach();
+    }
+    fn visit_dir(dir: &Path, cx: &mut AsyncApp, this: &WeakEntity<AppView>) {
+        if dir.is_dir() {
+            let Ok(read_dir) = fs::read_dir(dir) else {
+                return;
+            };
+            for entry in read_dir {
+                let Ok(entry) = entry else {
+                    return;
+                };
+                let path = entry.path();
+                let Some(extension) = path.extension() else {
+                    continue;
+                };
+                if extension != "mp3" {
+                    continue;
+                }
+                let mut title = String::from("");
+                if let Ok(file_name) = entry.file_name().into_string() {
+                    title = file_name;
+                };
+                let music = Music { title, path };
+                if let Err(err) = this.update_in(cx, |this, _window, cx| {
+                    this.next.push_back(music);
+                    cx.notify();
+                }) {
+                    error!("Error updating 'musics' while file picking: {err}");
+                };
+            }
+        }
     }
 }
 impl Render for AppView {
@@ -44,7 +95,6 @@ impl Render for AppView {
         _window: &mut gpui_kit::Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        debug!("searching: {}", self.searching);
         div()
             .id("root")
             .font_family("Noto Sans")
@@ -70,13 +120,15 @@ impl Render for AppView {
                             .rounded_lg()
                             .bg(rgb(0xFFFFFF)),
                     )
-                    .child(
-                        div()
-                            .id("music-title")
-                            .flex()
-                            .flex_row()
-                            .child("TITULO DE LA MUSICA"),
-                    ),
+                    .child(div().id("music-title").flex().flex_row().child(
+                        div().overflow_hidden().text_ellipsis().child(
+                            if let Some(ref music) = self.current_music {
+                                music.title.clone()
+                            } else {
+                                "-".to_string()
+                            },
+                        ),
+                    )),
             )
             .child(
                 div()
@@ -134,7 +186,7 @@ impl Render for AppView {
                         .icon(Icon::new(IconName::Folder))
                         .label("Select directory...")
                         .on_click(cx.listener(|this, _event, _window, cx| {
-                            this.inspect_dir(cx);
+                            this.select_dir(cx);
                         }))
                         .disabled(self.searching),
                 ),
