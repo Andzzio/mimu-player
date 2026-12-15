@@ -1,17 +1,7 @@
 use gpui_kit::{AppContext, TaskExt, TitlebarOptions, WindowBounds, WindowOptions, px, size};
-use gpui_kit::{div, prelude::*};
+use mimu_player::views::app::AppView;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
-struct AppView;
-impl Render for AppView {
-    fn render(
-        &mut self,
-        _window: &mut gpui_kit::Window,
-        _cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        div()
-    }
-}
 
 fn main() -> anyhow::Result<()> {
     tracing_subscriber::fmt()
@@ -28,12 +18,14 @@ fn main() -> anyhow::Result<()> {
                         title: Some("dev: Mimu Player".into()),
                         ..Default::default()
                     }),
-                    window_bounds: Some(WindowBounds::centered(None, size(px(600.), px(800.)), cx)),
+                    window_bounds: Some(WindowBounds::centered(None, size(px(300.), px(500.)), cx)),
+                    window_min_size: Some(size(px(300.), px(500.))),
+                    is_resizable: false,
                     app_id: Some("mimu-player".into()),
                     ..Default::default()
                 },
                 cx,
-                |_window, cx| cx.new(|_cx| AppView {}),
+                |_window, cx| cx.new(|_cx| AppView::default()),
             )
             .detach_and_log_err(cx);
         });
