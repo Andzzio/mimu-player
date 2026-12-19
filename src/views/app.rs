@@ -2,25 +2,27 @@ use std::{
     collections::VecDeque,
     env, fs,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 
 use gpui_kit::{
-    AsyncApp, WeakEntity,
+    AsyncApp, Image, WeakEntity,
     base::Disableable,
     component::{
         Icon, IconName, Sizable,
         button::{Button, ButtonVariants},
     },
-    div,
+    div, img,
     prelude::*,
-    px, rgb, text,
+    px, rgb,
 };
+use lofty::{file::TaggedFileExt, read_from_path, tag::Accessor};
 use rfd::AsyncFileDialog;
 use tracing::{debug, error};
 #[derive(Debug, Default)]
 struct Music {
     pub title: String,
-    pub path: PathBuf,
+    pub picture: Option<Vec<u8>>,
 }
 #[derive(Default)]
 pub struct AppView {
@@ -45,11 +47,22 @@ impl AppView {
                 .await;
             debug!("{:#?}", dir);
             if let Some(dir) = dir {
+                if let Err(err) = this.update_in(cx, |this, _window, cx| {
+                    this.clear_tracks();
+                    cx.notify();
+                }) {
+                    error!("Error updating 'searching' while file picking: {err}");
+                };
                 let dir = dir.path();
-                AppView::visit_dir(dir, cx, &this);
+                AppView::find_tracks(dir, cx, &this);
+                if let Err(err) = this.update_in(cx, |this, _window, cx| {
+                    this.current_music = this.next.pop_front();
+                    cx.notify();
+                }) {
+                    error!("Error updating 'searching' while file picking: {err}");
+                };
             }
             if let Err(err) = this.update_in(cx, |this, _window, cx| {
-                this.current_music = this.next.pop_front();
                 this.searching = false;
                 cx.notify();
             }) {
@@ -58,7 +71,12 @@ impl AppView {
         })
         .detach();
     }
-    fn visit_dir(dir: &Path, cx: &mut AsyncApp, this: &WeakEntity<AppView>) {
+    fn clear_tracks(&mut self) {
+        self.current_music = None;
+        self.next.clear();
+        self.prev.clear();
+    }
+    fn find_tracks(dir: &Path, cx: &mut AsyncApp, this: &WeakEntity<AppView>) {
         if dir.is_dir() {
             let Ok(read_dir) = fs::read_dir(dir) else {
                 return;
@@ -74,11 +92,18 @@ impl AppView {
                 if extension != "mp3" {
                     continue;
                 }
-                let mut title = String::from("");
-                if let Ok(file_name) = entry.file_name().into_string() {
-                    title = file_name;
+                let Ok(tagged_file) = read_from_path(path) else {
+                    continue;
                 };
-                let music = Music { title, path };
+                let Some(id3v2) = tagged_file.primary_tag() else {
+                    continue;
+                };
+                let picture = id3v2.pictures().first().map(|p| p.data().to_vec());
+                let mut title = String::from("");
+                if let Some(track_name) = id3v2.title() {
+                    title = track_name.to_string();
+                };
+                let music = Music { title, picture };
                 if let Err(err) = this.update_in(cx, |this, _window, cx| {
                     this.next.push_back(music);
                     cx.notify();
@@ -112,13 +137,27 @@ impl Render for AppView {
                     .flex_1()
                     .min_h_0()
                     .child(
-                        div()
-                            .id("image-portrait")
-                            .flex()
-                            .flex_1()
-                            .min_h_0()
-                            .rounded_lg()
-                            .bg(rgb(0xFFFFFF)),
+                        img(Arc::new(Image::from_bytes(
+                            gpui_kit::ImageFormat::Png,
+                            if let Some(ref music) = self.current_music {
+                                if let Some(ref picture) = music.picture {
+                                    picture.to_vec()
+                                } else {
+                                    vec![]
+                                }
+                            } else {
+                                vec![]
+                            },
+                        )))
+                        .id("image-portrait")
+                        .w_full()
+                        .object_fit(gpui_kit::ObjectFit::Cover)
+                        .flex()
+                        .flex_1()
+                        .min_h_0()
+                        .rounded_lg()
+                        .overflow_hidden()
+                        .bg(rgb(0xFFFFFF)),
                     )
                     .child(div().id("music-title").flex().flex_row().child(
                         div().overflow_hidden().text_ellipsis().child(
@@ -155,7 +194,19 @@ impl Render for AppView {
                                     .min_h_0()
                                     .h_full()
                                     .icon(Icon::new(IconName::ChevronLeft))
-                                    .large(),
+                                    .large()
+                                    .on_click(cx.listener(|this, _event, _window, cx| {
+                                        let Some(music) = this.prev.pop() else {
+                                            return;
+                                        };
+                                        let Some(current_music) = this.current_music.take() else {
+                                            return;
+                                        };
+                                        this.next.push_front(current_music);
+                                        this.current_music = Some(music);
+                                        cx.notify();
+                                    }))
+                                    .disabled(self.prev.is_empty()),
                             )
                             .child(
                                 Button::new("play")
@@ -165,7 +216,8 @@ impl Render for AppView {
                                     .min_h_0()
                                     .h_full()
                                     .icon(Icon::new(IconName::Play))
-                                    .large(),
+                                    .large()
+                                    .disabled(self.current_music.is_none()),
                             )
                             .child(
                                 Button::new("forward")
@@ -175,7 +227,19 @@ impl Render for AppView {
                                     .min_h_0()
                                     .h_full()
                                     .icon(Icon::new(IconName::ChevronRight))
-                                    .large(),
+                                    .large()
+                                    .on_click(cx.listener(|this, _event, _window, cx| {
+                                        let Some(music) = this.next.pop_front() else {
+                                            return;
+                                        };
+                                        let Some(current_music) = this.current_music.take() else {
+                                            return;
+                                        };
+                                        this.prev.push(current_music);
+                                        this.current_music = Some(music);
+                                        cx.notify();
+                                    }))
+                                    .disabled(self.next.is_empty()),
                             ),
                     ),
             )
