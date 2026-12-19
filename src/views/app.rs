@@ -19,17 +19,18 @@ use gpui_kit::{
 use lofty::{file::TaggedFileExt, read_from_path, tag::Accessor};
 use rfd::AsyncFileDialog;
 use tracing::{debug, error};
-#[derive(Debug, Default)]
-struct Music {
-    pub title: String,
-    pub picture: Option<Vec<u8>>,
-}
+
+use crate::{
+    entities::track::{Track, TrackState},
+    services::audio_player::AudioPlayer,
+};
+
 #[derive(Default)]
 pub struct AppView {
     searching: bool,
-    current_music: Option<Music>,
-    next: VecDeque<Music>,
-    prev: Vec<Music>,
+    current_music: Option<Track>,
+    next: VecDeque<Track>,
+    prev: Vec<Track>,
 }
 impl AppView {
     fn select_dir(&mut self, cx: &mut Context<Self>) {
@@ -71,6 +72,21 @@ impl AppView {
         })
         .detach();
     }
+    fn play_current_track(&mut self, cx: &mut Context<Self>) {
+        let Some(ref mut music) = self.current_music else {
+            return;
+        };
+        let track_path = music.path.clone();
+        let play_task = cx.background_spawn(async {
+            AudioPlayer::play_track(track_path);
+        });
+        music.state = TrackState::Playing;
+        cx.spawn(async |_this, _cx| {
+            play_task.await;
+        })
+        .detach();
+        cx.notify();
+    }
     fn clear_tracks(&mut self) {
         self.current_music = None;
         self.next.clear();
@@ -92,7 +108,7 @@ impl AppView {
                 if extension != "mp3" {
                     continue;
                 }
-                let Ok(tagged_file) = read_from_path(path) else {
+                let Ok(tagged_file) = read_from_path(&path) else {
                     continue;
                 };
                 let Some(id3v2) = tagged_file.primary_tag() else {
@@ -103,7 +119,12 @@ impl AppView {
                 if let Some(track_name) = id3v2.title() {
                     title = track_name.to_string();
                 };
-                let music = Music { title, picture };
+                let music = Track {
+                    title,
+                    picture,
+                    path,
+                    state: TrackState::Stopped,
+                };
                 if let Err(err) = this.update_in(cx, |this, _window, cx| {
                     this.next.push_back(music);
                     cx.notify();
@@ -215,8 +236,18 @@ impl Render for AppView {
                                     .flex_1()
                                     .min_h_0()
                                     .h_full()
-                                    .icon(Icon::new(IconName::Play))
+                                    .icon(if let Some(ref music) = self.current_music {
+                                        Icon::new(match music.state {
+                                            TrackState::Playing => IconName::Pause,
+                                            TrackState::Stopped => IconName::Play,
+                                        })
+                                    } else {
+                                        Icon::new(IconName::Play)
+                                    })
                                     .large()
+                                    .on_click(cx.listener(|this, _event, _window, cx| {
+                                        this.play_current_track(cx);
+                                    }))
                                     .disabled(self.current_music.is_none()),
                             )
                             .child(
