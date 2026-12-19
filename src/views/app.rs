@@ -18,19 +18,39 @@ use gpui_kit::{
 };
 use lofty::{file::TaggedFileExt, read_from_path, tag::Accessor};
 use rfd::AsyncFileDialog;
+use rodio::MixerDeviceSink;
 use tracing::{debug, error};
 
-use crate::{
-    entities::track::{Track, TrackState},
-    services::audio_player::AudioPlayer,
-};
+use crate::{entities::track::Track, services::audio_player::AudioPlayer};
 
-#[derive(Default)]
 pub struct AppView {
     searching: bool,
     current_music: Option<Track>,
     next: VecDeque<Track>,
     prev: Vec<Track>,
+    _handler: MixerDeviceSink,
+    audio_player: Arc<AudioPlayer>,
+}
+impl AppView {
+    pub fn new() -> Self {
+        let handler = rodio::DeviceSinkBuilder::open_default_sink().unwrap();
+        let audio_player = AudioPlayer::new(&handler);
+        audio_player.player.pause();
+        Self {
+            searching: false,
+            current_music: None,
+            next: VecDeque::new(),
+            prev: Vec::new(),
+            audio_player: Arc::new(audio_player),
+            _handler: handler,
+        }
+    }
+}
+
+impl Default for AppView {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 impl AppView {
     fn select_dir(&mut self, cx: &mut Context<Self>) {
@@ -48,7 +68,7 @@ impl AppView {
                 .await;
             debug!("{:#?}", dir);
             if let Some(dir) = dir {
-                if let Err(err) = this.update_in(cx, |this, _window, cx| {
+                if let Err(err) = this.update(cx, |this, cx| {
                     this.clear_tracks();
                     cx.notify();
                 }) {
@@ -56,14 +76,15 @@ impl AppView {
                 };
                 let dir = dir.path();
                 AppView::find_tracks(dir, cx, &this);
-                if let Err(err) = this.update_in(cx, |this, _window, cx| {
+
+                if let Err(err) = this.update(cx, |this, cx| {
                     this.current_music = this.next.pop_front();
                     cx.notify();
                 }) {
                     error!("Error updating 'searching' while file picking: {err}");
                 };
             }
-            if let Err(err) = this.update_in(cx, |this, _window, cx| {
+            if let Err(err) = this.update(cx, |this, cx| {
                 this.searching = false;
                 cx.notify();
             }) {
@@ -77,17 +98,23 @@ impl AppView {
             return;
         };
         let track_path = music.path.clone();
-        let play_task = cx.background_spawn(async {
-            AudioPlayer::play_track(track_path);
+        let audio_player = Arc::clone(&self.audio_player);
+        let play_task = cx.background_spawn(async move {
+            audio_player.play_track(track_path);
         });
-        music.state = TrackState::Playing;
-        cx.spawn(async |_this, _cx| {
+        cx.spawn(async |this, cx| {
             play_task.await;
+            if let Err(err) = this.update(cx, |_this, cx| {
+                cx.notify();
+            }) {
+                error!("Error notifying the when the track ends: {err}");
+            };
         })
         .detach();
         cx.notify();
     }
     fn clear_tracks(&mut self) {
+        self.audio_player.player.stop();
         self.current_music = None;
         self.next.clear();
         self.prev.clear();
@@ -123,9 +150,8 @@ impl AppView {
                     title,
                     picture,
                     path,
-                    state: TrackState::Stopped,
                 };
-                if let Err(err) = this.update_in(cx, |this, _window, cx| {
+                if let Err(err) = this.update(cx, |this, cx| {
                     this.next.push_back(music);
                     cx.notify();
                 }) {
@@ -236,14 +262,10 @@ impl Render for AppView {
                                     .flex_1()
                                     .min_h_0()
                                     .h_full()
-                                    .icon(if let Some(ref music) = self.current_music {
-                                        Icon::new(match music.state {
-                                            TrackState::Playing => IconName::Pause,
-                                            TrackState::Stopped => IconName::Play,
-                                        })
-                                    } else {
-                                        Icon::new(IconName::Play)
-                                    })
+                                    .icon(Icon::new(match &self.audio_player.player.is_paused() {
+                                        false => IconName::Pause,
+                                        true => IconName::Play,
+                                    }))
                                     .large()
                                     .on_click(cx.listener(|this, _event, _window, cx| {
                                         this.play_current_track(cx);

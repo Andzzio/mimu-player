@@ -1,23 +1,37 @@
 use std::{fs::File, io::BufReader, path::PathBuf};
 
-use rodio::Source;
+use rodio::{MixerDeviceSink, Player, Source};
+use tracing::debug;
 
-pub struct AudioPlayer;
+pub struct AudioPlayer {
+    pub player: Player,
+}
+impl AudioPlayer {
+    pub fn new(handler: &MixerDeviceSink) -> Self {
+        let player = rodio::Player::connect_new(handler.mixer());
+        Self { player }
+    }
+}
 
 impl AudioPlayer {
-    pub fn play_track(path: PathBuf) {
-        let Ok(handle) = rodio::DeviceSinkBuilder::open_default_sink() else {
-            return;
-        };
+    pub fn play_track(&self, path: PathBuf) {
+        self.player.play();
         let Ok(file) = File::open(path) else {
             return;
         };
+        debug!("File opened");
         let buffer = BufReader::new(file);
+        debug!("File readed");
         let Ok(source) = rodio::Decoder::try_from(buffer) else {
             return;
         };
-        let player = rodio::Player::connect_new(handle.mixer());
-        player.append(source.buffered());
-        player.sleep_until_end();
+        debug!("File decoded");
+        self.player.append(source.buffered());
+        debug!("Track added");
+        debug!("Volume: {}", self.player.volume());
+        debug!("Paused: {}", self.player.is_paused());
+        self.player.sleep_until_end();
+        debug!("Track end");
+        self.player.pause();
     }
 }
