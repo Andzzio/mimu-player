@@ -28,10 +28,17 @@ impl AudioPlayer {
         debug!("File decoded");
         self.player.append(source.buffered());
         debug!("Track added");
-        debug!("Volume: {}", self.player.volume());
-        debug!("Paused: {}", self.player.is_paused());
         self.player.sleep_until_end();
         debug!("Track end");
         self.player.pause();
+    }
+    pub fn pause(&self) {
+        self.player.pause();
+    }
+    pub fn resume(&self) {
+        self.player.play();
+    }
+    pub fn stop(&self) {
+        self.player.stop();
     }
 }

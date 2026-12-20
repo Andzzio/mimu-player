@@ -113,6 +113,15 @@ impl AppView {
         .detach();
         cx.notify();
     }
+    fn pause_current_track(&self) {
+        self.audio_player.pause();
+    }
+    fn resume_current_track(&self) {
+        self.audio_player.resume();
+    }
+    fn stop_current_track(&self) {
+        self.audio_player.stop();
+    }
     fn clear_tracks(&mut self) {
         self.audio_player.player.stop();
         self.current_music = None;
@@ -167,6 +176,8 @@ impl Render for AppView {
         _window: &mut gpui_kit::Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
+        debug!("Empty: {}", self.audio_player.player.empty());
+        debug!("Paused: {}", self.audio_player.player.is_paused());
         div()
             .id("root")
             .font_family("Noto Sans")
@@ -243,6 +254,7 @@ impl Render for AppView {
                                     .icon(Icon::new(IconName::ChevronLeft))
                                     .large()
                                     .on_click(cx.listener(|this, _event, _window, cx| {
+                                        this.stop_current_track();
                                         let Some(music) = this.prev.pop() else {
                                             return;
                                         };
@@ -268,7 +280,15 @@ impl Render for AppView {
                                     }))
                                     .large()
                                     .on_click(cx.listener(|this, _event, _window, cx| {
-                                        this.play_current_track(cx);
+                                        if this.audio_player.player.is_paused()
+                                            && this.audio_player.player.empty()
+                                        {
+                                            this.play_current_track(cx);
+                                        } else if this.audio_player.player.is_paused() {
+                                            this.resume_current_track();
+                                        } else {
+                                            this.pause_current_track();
+                                        }
                                     }))
                                     .disabled(self.current_music.is_none()),
                             )
@@ -282,6 +302,7 @@ impl Render for AppView {
                                     .icon(Icon::new(IconName::ChevronRight))
                                     .large()
                                     .on_click(cx.listener(|this, _event, _window, cx| {
+                                        this.stop_current_track();
                                         let Some(music) = this.next.pop_front() else {
                                             return;
                                         };
