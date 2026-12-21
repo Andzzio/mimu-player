@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{path::PathBuf, time::Duration};
 
 #[derive(Debug, Default)]
 pub struct Track {
@@ -7,4 +7,5 @@ pub struct Track {
     //here
     pub picture: Option<Vec<u8>>,
     pub path: PathBuf,
+    pub total_duration: Option<Duration>,
 }

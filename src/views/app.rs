@@ -1,16 +1,23 @@
 use std::{
     collections::VecDeque,
-    env, fs,
+    env,
+    fs::{self, File},
+    io::BufReader,
     path::{Path, PathBuf},
     sync::Arc,
+    time::Duration,
 };
 
 use gpui_kit::{
-    AsyncApp, Image, WeakEntity,
-    base::Disableable,
+    AsyncApp, Entity, Image, WeakEntity, Window,
+    base::{
+        Disableable,
+        slider::{SliderEvent, SliderState},
+    },
     component::{
         Icon, IconName, Sizable,
         button::{Button, ButtonVariants},
+        slider::Slider,
     },
     div, img,
     prelude::*,
@@ -18,7 +25,7 @@ use gpui_kit::{
 };
 use lofty::{file::TaggedFileExt, read_from_path, tag::Accessor};
 use rfd::AsyncFileDialog;
-use rodio::MixerDeviceSink;
+use rodio::{MixerDeviceSink, Source};
 use tracing::{debug, error};
 
 use crate::{entities::track::Track, services::audio_player::AudioPlayer};
@@ -30,12 +37,33 @@ pub struct AppView {
     prev: Vec<Track>,
     _handler: MixerDeviceSink,
     audio_player: Arc<AudioPlayer>,
+    seek_bar_state: Entity<SliderState>,
 }
 impl AppView {
-    pub fn new() -> Self {
+    pub fn new(cx: &mut Context<Self>) -> Self {
         let handler = rodio::DeviceSinkBuilder::open_default_sink().unwrap();
         let audio_player = AudioPlayer::new(&handler);
         audio_player.player.pause();
+        let seek_bar_state = cx.new(|_cx| {
+            SliderState::new()
+                .min(0.0)
+                .max(0.0)
+                .step(1.0)
+                .default_value(0.0)
+        });
+        cx.subscribe(&seek_bar_state, |this, _, event: &SliderEvent, cx| {
+            if let SliderEvent::Change(value) = event {
+                if let Err(err) = this
+                    .audio_player
+                    .player
+                    .try_seek(Duration::from_secs(value.start() as u64))
+                {
+                    error!("A error has ocurred while trying to seek a position: {err}");
+                }
+                cx.notify();
+            }
+        })
+        .detach();
         Self {
             searching: false,
             current_music: None,
@@ -43,15 +71,11 @@ impl AppView {
             prev: Vec::new(),
             audio_player: Arc::new(audio_player),
             _handler: handler,
+            seek_bar_state,
         }
     }
 }
 
-impl Default for AppView {
-    fn default() -> Self {
-        Self::new()
-    }
-}
 impl AppView {
     fn select_dir(&mut self, cx: &mut Context<Self>) {
         self.searching = true;
@@ -98,11 +122,26 @@ impl AppView {
             return;
         };
         let track_path = music.path.clone();
+        let Ok(file) = File::open(&track_path) else {
+            return;
+        };
+        let buffer = BufReader::new(file);
+        let Ok(source) = rodio::Decoder::try_from(buffer) else {
+            return;
+        };
+        let total_duration = source.total_duration();
+        music.total_duration = total_duration;
         let audio_player = Arc::clone(&self.audio_player);
         let play_task = cx.background_spawn(async move {
             audio_player.play_track(track_path);
         });
         cx.spawn(async |this, cx| {
+            if let Err(err) = this.update_in(cx, |this, window, cx| {
+                this.fetch_values_seek_bar(cx, window);
+                cx.notify();
+            }) {
+                error!("Error setting up the seek bar: {err}");
+            };
             play_task.await;
             if let Err(err) = this.update(cx, |_this, cx| {
                 cx.notify();
@@ -119,7 +158,10 @@ impl AppView {
     fn resume_current_track(&self) {
         self.audio_player.resume();
     }
-    fn stop_current_track(&self) {
+    fn stop_current_track(&mut self) {
+        if let Some(ref mut music) = self.current_music {
+            music.total_duration = None;
+        }
         self.audio_player.stop();
     }
     fn clear_tracks(&mut self) {
@@ -159,6 +201,7 @@ impl AppView {
                     title,
                     picture,
                     path,
+                    total_duration: None,
                 };
                 if let Err(err) = this.update(cx, |this, cx| {
                     this.next.push_back(music);
@@ -169,6 +212,19 @@ impl AppView {
             }
         }
     }
+    fn fetch_values_seek_bar(&self, cx: &mut Context<Self>, window: &mut Window) {
+        self.seek_bar_state.update(cx, |state, cx| {
+            let Some(ref music) = self.current_music else {
+                return;
+            };
+            state.set_value(0.0, window, cx);
+            if let Some(total_duration) = music.total_duration {
+                state.set_max(total_duration.as_secs_f32(), window, cx);
+            } else {
+                state.set_max(0.0, window, cx);
+            }
+        });
+    }
 }
 impl Render for AppView {
     fn render(
@@ -176,8 +232,8 @@ impl Render for AppView {
         _window: &mut gpui_kit::Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        debug!("Empty: {}", self.audio_player.player.empty());
-        debug!("Paused: {}", self.audio_player.player.is_paused());
+        //debug!("Empty: {}", self.audio_player.player.empty());
+        //debug!("Paused: {}", self.audio_player.player.is_paused());
         div()
             .id("root")
             .font_family("Noto Sans")
@@ -236,6 +292,7 @@ impl Render for AppView {
                     .min_h_0()
                     .items_center()
                     .justify_center()
+                    .gap_2()
                     .child(
                         div()
                             .id("m-controls")
@@ -253,8 +310,9 @@ impl Render for AppView {
                                     .h_full()
                                     .icon(Icon::new(IconName::ChevronLeft))
                                     .large()
-                                    .on_click(cx.listener(|this, _event, _window, cx| {
+                                    .on_click(cx.listener(|this, _event, window, cx| {
                                         this.stop_current_track();
+                                        this.fetch_values_seek_bar(cx, window);
                                         let Some(music) = this.prev.pop() else {
                                             return;
                                         };
@@ -301,8 +359,9 @@ impl Render for AppView {
                                     .h_full()
                                     .icon(Icon::new(IconName::ChevronRight))
                                     .large()
-                                    .on_click(cx.listener(|this, _event, _window, cx| {
+                                    .on_click(cx.listener(|this, _event, window, cx| {
                                         this.stop_current_track();
+                                        this.fetch_values_seek_bar(cx, window);
                                         let Some(music) = this.next.pop_front() else {
                                             return;
                                         };
@@ -314,6 +373,41 @@ impl Render for AppView {
                                         cx.notify();
                                     }))
                                     .disabled(self.next.is_empty()),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("seek-controls")
+                            .flex()
+                            .flex_col()
+                            .w_full()
+                            .h_8()
+                            .gap_2()
+                            .child(Slider::new(&self.seek_bar_state).bg(rgb(0x57AB5A)))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .justify_between()
+                                    .child({
+                                        let total_minutes =
+                                            self.seek_bar_state.read(cx).value().end();
+                                        let minutes = (total_minutes / 60.0).trunc();
+                                        let seconds = total_minutes % 60.0;
+                                        format!("{:02}:{:02.0}", minutes, seconds)
+                                    })
+                                    .child(if let Some(ref music) = self.current_music {
+                                        if let Some(total_duration) = music.total_duration {
+                                            let total_minutes = total_duration.as_secs_f64();
+                                            let minutes = (total_minutes / 60.0).trunc();
+                                            let seconds = total_minutes % 60.0;
+                                            format!("{:02}:{:02.0}", minutes, seconds)
+                                        } else {
+                                            "-:-".to_string()
+                                        }
+                                    } else {
+                                        "-:-".to_string()
+                                    }),
                             ),
                     ),
             )

@@ -1,6 +1,6 @@
-use std::{fs::File, io::BufReader, path::PathBuf};
+use std::{fs::File, path::PathBuf};
 
-use rodio::{MixerDeviceSink, Player, Source};
+use rodio::{MixerDeviceSink, Player};
 use tracing::debug;
 
 pub struct AudioPlayer {
@@ -19,14 +19,16 @@ impl AudioPlayer {
         let Ok(file) = File::open(path) else {
             return;
         };
-        debug!("File opened");
-        let buffer = BufReader::new(file);
         debug!("File readed");
-        let Ok(source) = rodio::Decoder::try_from(buffer) else {
+        let Ok(source) = rodio::decoder::DecoderBuilder::new()
+            .with_seekable(true)
+            .with_data(file)
+            .build()
+        else {
             return;
         };
         debug!("File decoded");
-        self.player.append(source.buffered());
+        self.player.append(source);
         debug!("Track added");
         self.player.sleep_until_end();
         debug!("Track end");
