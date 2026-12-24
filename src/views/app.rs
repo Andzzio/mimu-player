@@ -64,6 +64,21 @@ impl AppView {
             }
         })
         .detach();
+        cx.spawn(async |this, cx| {
+            loop {
+                let seek_bar_timer = cx.background_executor().timer(Duration::from_millis(1000));
+                if let Err(err) = this.update_in(cx, |this, window, cx| {
+                    if !this.audio_player.player.is_paused() {
+                        this.refresh_seek_bar(cx, window);
+                        cx.notify()
+                    };
+                }) {
+                    error!("Error updating seek bar: {err}");
+                };
+                seek_bar_timer.await;
+            }
+        })
+        .detach();
         Self {
             searching: false,
             current_music: None,
@@ -211,6 +226,12 @@ impl AppView {
                 };
             }
         }
+    }
+    fn refresh_seek_bar(&self, cx: &mut Context<Self>, window: &mut Window) {
+        let current_pos = self.audio_player.player.get_pos().as_secs_f32();
+        self.seek_bar_state.update(cx, |state, cx| {
+            state.set_value(current_pos, window, cx);
+        });
     }
     fn fetch_values_seek_bar(&self, cx: &mut Context<Self>, window: &mut Window) {
         self.seek_bar_state.update(cx, |state, cx| {
