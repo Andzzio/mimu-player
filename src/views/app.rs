@@ -1,15 +1,9 @@
 use std::{
-    collections::VecDeque,
-    env,
-    fs::{self, File},
-    io::BufReader,
-    path::{Path, PathBuf},
-    sync::Arc,
-    time::Duration,
+    collections::VecDeque, env, fs::File, io::BufReader, path::PathBuf, sync::Arc, time::Duration,
 };
 
 use gpui_kit::{
-    AsyncApp, Entity, Image, WeakEntity, Window,
+    Entity, Image, Window,
     base::{
         Disableable,
         slider::{SliderEvent, SliderState},
@@ -23,12 +17,14 @@ use gpui_kit::{
     prelude::*,
     px, rgb,
 };
-use lofty::{file::TaggedFileExt, read_from_path, tag::Accessor};
 use rfd::AsyncFileDialog;
 use rodio::{MixerDeviceSink, Source};
 use tracing::{debug, error};
 
-use crate::{entities::track::Track, services::audio_player::AudioPlayer};
+use crate::{
+    entities::track::Track,
+    services::{audio_player::AudioPlayer, track_loader::TrackLoader},
+};
 
 pub struct AppView {
     searching: bool,
@@ -114,9 +110,10 @@ impl AppView {
                     error!("Error updating 'searching' while file picking: {err}");
                 };
                 let dir = dir.path();
-                AppView::find_tracks(dir, cx, &this);
+                let tracks = TrackLoader::find_tracks(dir);
 
                 if let Err(err) = this.update(cx, |this, cx| {
+                    this.next = tracks.into();
                     this.current_music = this.next.pop_front();
                     cx.notify();
                 }) {
@@ -185,48 +182,7 @@ impl AppView {
         self.next.clear();
         self.prev.clear();
     }
-    fn find_tracks(dir: &Path, cx: &mut AsyncApp, this: &WeakEntity<AppView>) {
-        if dir.is_dir() {
-            let Ok(read_dir) = fs::read_dir(dir) else {
-                return;
-            };
-            for entry in read_dir {
-                let Ok(entry) = entry else {
-                    return;
-                };
-                let path = entry.path();
-                let Some(extension) = path.extension() else {
-                    continue;
-                };
-                if extension != "mp3" {
-                    continue;
-                }
-                let Ok(tagged_file) = read_from_path(&path) else {
-                    continue;
-                };
-                let Some(id3v2) = tagged_file.primary_tag() else {
-                    continue;
-                };
-                let picture = id3v2.pictures().first().map(|p| p.data().to_vec());
-                let mut title = String::from("");
-                if let Some(track_name) = id3v2.title() {
-                    title = track_name.to_string();
-                };
-                let music = Track {
-                    title,
-                    picture,
-                    path,
-                    total_duration: None,
-                };
-                if let Err(err) = this.update(cx, |this, cx| {
-                    this.next.push_back(music);
-                    cx.notify();
-                }) {
-                    error!("Error updating 'musics' while file picking: {err}");
-                };
-            }
-        }
-    }
+
     fn refresh_seek_bar(&self, cx: &mut Context<Self>, window: &mut Window) {
         let current_pos = self.audio_player.player.get_pos().as_secs_f32();
         self.seek_bar_state.update(cx, |state, cx| {
