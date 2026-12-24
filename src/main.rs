@@ -25,7 +25,7 @@ fn main() -> anyhow::Result<()> {
                     ..Default::default()
                 },
                 cx,
-                |_window, cx| cx.new(|_cx| AppView::default()),
+                |_window, cx| cx.new(AppView::new),
             )
             .detach_and_log_err(cx);
         });
