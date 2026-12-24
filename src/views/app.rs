@@ -3,19 +3,19 @@ use std::{
 };
 
 use gpui_kit::{
-    Entity, Image, Window,
+    Entity, Image, Window, WindowControlArea,
     base::{
         Disableable,
         slider::{SliderEvent, SliderState},
     },
     component::{
-        Icon, IconName, Sizable,
+        ActiveTheme, Icon, IconName, Sizable,
         button::{Button, ButtonVariants},
         slider::Slider,
     },
     div, img,
     prelude::*,
-    px, rgb,
+    px,
 };
 use rfd::AsyncFileDialog;
 use rodio::{MixerDeviceSink, Source};
@@ -209,20 +209,62 @@ impl Render for AppView {
         _window: &mut gpui_kit::Window,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        //debug!("Empty: {}", self.audio_player.player.empty());
-        //debug!("Paused: {}", self.audio_player.player.is_paused());
         div()
             .id("root")
             .font_family("Noto Sans")
             .size_full()
             .flex()
             .flex_col()
-            .p_4()
-            .bg(rgb(0x151B23))
-            .text_color(rgb(0xFFFFFF))
+            .child(
+                div()
+                    .id("title-bar")
+                    .flex()
+                    .flex_row()
+                    .w_full()
+                    .window_control_area(WindowControlArea::Drag)
+                    .on_mouse_down(gpui_kit::MouseButton::Left, |_event, window, _cx| {
+                        window.start_window_move();
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .p_2()
+                            .w_full()
+                            .justify_between()
+                            .child("MiMu Player")
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap_2()
+                                    .child(
+                                        Button::new("minimize")
+                                            .compact()
+                                            .ghost()
+                                            .window_control_area(WindowControlArea::Min)
+                                            .on_click(|_, window, _| {
+                                                window.minimize_window();
+                                            })
+                                            .icon(Icon::new(IconName::Minus)),
+                                    )
+                                    .child(
+                                        Button::new("close")
+                                            .compact()
+                                            .ghost()
+                                            .window_control_area(WindowControlArea::Close)
+                                            .on_click(|_, window, _| {
+                                                window.remove_window();
+                                            })
+                                            .icon(Icon::new(IconName::Close)),
+                                    ),
+                            ),
+                    ),
+            )
             .child(
                 div()
                     .id("body")
+                    .p_4()
                     .flex()
                     .flex_col()
                     .max_w(px(300.))
@@ -257,7 +299,7 @@ impl Render for AppView {
                                 .min_h_0()
                                 .rounded_lg()
                                 .overflow_hidden()
-                                .bg(rgb(0xFFFFFF)),
+                                .bg(cx.theme().secondary),
                             )
                             .child(div().id("music-title").flex().flex_row().child(
                                 div().overflow_hidden().text_ellipsis().child(
@@ -289,7 +331,8 @@ impl Render for AppView {
                                     .h(px(75.))
                                     .child(
                                         Button::new("back")
-                                            .secondary()
+                                            .compact()
+                                            .primary()
                                             .flex()
                                             .flex_1()
                                             .min_h_0()
@@ -314,7 +357,8 @@ impl Render for AppView {
                                     )
                                     .child(
                                         Button::new("play")
-                                            .secondary()
+                                            .compact()
+                                            .primary()
                                             .flex()
                                             .flex_1()
                                             .min_h_0()
@@ -341,7 +385,8 @@ impl Render for AppView {
                                     )
                                     .child(
                                         Button::new("forward")
-                                            .secondary()
+                                            .compact()
+                                            .primary()
                                             .flex()
                                             .flex_1()
                                             .min_h_0()
@@ -373,7 +418,7 @@ impl Render for AppView {
                                     .w_full()
                                     .h_8()
                                     .gap_2()
-                                    .child(Slider::new(&self.seek_bar_state).bg(rgb(0x57AB5A)))
+                                    .child(Slider::new(&self.seek_bar_state))
                                     .child(
                                         div()
                                             .flex()
@@ -405,9 +450,9 @@ impl Render for AppView {
                     .child(
                         div().id("footer").flex().flex_row().child(
                             Button::new("dir-picker")
-                                .secondary()
+                                .compact()
+                                .ghost()
                                 .icon(Icon::new(IconName::Folder))
-                                .label("Select directory...")
                                 .on_click(cx.listener(|this, _event, _window, cx| {
                                     this.select_dir(cx);
                                 }))
