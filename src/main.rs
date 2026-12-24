@@ -28,8 +28,10 @@ fn main() -> anyhow::Result<()> {
             init_theme(cx);
             gpui_kit::open_window(
                 WindowOptions {
+                    app_owns_titlebar_drag: true,
                     titlebar: Some(TitlebarOptions {
                         title: Some("dev: Mimu Player".into()),
+                        appears_transparent: true,
                         ..Default::default()
                     }),
                     window_bounds: Some(WindowBounds::centered(None, size(px(300.), px(500.)), cx)),
