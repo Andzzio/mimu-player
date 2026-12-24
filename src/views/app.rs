@@ -222,183 +222,198 @@ impl Render for AppView {
             .text_color(rgb(0xFFFFFF))
             .child(
                 div()
-                    .id("portrait")
+                    .id("body")
                     .flex()
                     .flex_col()
-                    .flex_1()
+                    .max_w(px(300.))
+                    .max_h(px(500.))
                     .min_h_0()
-                    .child(
-                        img(Arc::new(Image::from_bytes(
-                            gpui_kit::ImageFormat::Png,
-                            if let Some(ref music) = self.current_music {
-                                if let Some(ref picture) = music.picture {
-                                    picture.to_vec()
-                                } else {
-                                    vec![]
-                                }
-                            } else {
-                                vec![]
-                            },
-                        )))
-                        .id("image-portrait")
-                        .w_full()
-                        .object_fit(gpui_kit::ObjectFit::Cover)
-                        .flex()
-                        .flex_1()
-                        .min_h_0()
-                        .rounded_lg()
-                        .overflow_hidden()
-                        .bg(rgb(0xFFFFFF)),
-                    )
-                    .child(div().id("music-title").flex().flex_row().child(
-                        div().overflow_hidden().text_ellipsis().child(
-                            if let Some(ref music) = self.current_music {
-                                music.title.clone()
-                            } else {
-                                "-".to_string()
-                            },
-                        ),
-                    )),
-            )
-            .child(
-                div()
-                    .id("controls")
-                    .flex()
-                    .flex_col()
                     .flex_1()
-                    .min_h_0()
-                    .items_center()
-                    .justify_center()
-                    .gap_2()
                     .child(
                         div()
-                            .id("m-controls")
-                            .flex()
-                            .flex_row()
-                            .w_full()
-                            .gap_2()
-                            .h(px(75.))
-                            .child(
-                                Button::new("back")
-                                    .secondary()
-                                    .flex()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .h_full()
-                                    .icon(Icon::new(IconName::ChevronLeft))
-                                    .large()
-                                    .on_click(cx.listener(|this, _event, window, cx| {
-                                        this.stop_current_track();
-                                        this.fetch_values_seek_bar(cx, window);
-                                        let Some(music) = this.prev.pop() else {
-                                            return;
-                                        };
-                                        let Some(current_music) = this.current_music.take() else {
-                                            return;
-                                        };
-                                        this.next.push_front(current_music);
-                                        this.current_music = Some(music);
-                                        cx.notify();
-                                    }))
-                                    .disabled(self.prev.is_empty()),
-                            )
-                            .child(
-                                Button::new("play")
-                                    .secondary()
-                                    .flex()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .h_full()
-                                    .icon(Icon::new(match &self.audio_player.player.is_paused() {
-                                        false => IconName::Pause,
-                                        true => IconName::Play,
-                                    }))
-                                    .large()
-                                    .on_click(cx.listener(|this, _event, _window, cx| {
-                                        if this.audio_player.player.is_paused()
-                                            && this.audio_player.player.empty()
-                                        {
-                                            this.play_current_track(cx);
-                                        } else if this.audio_player.player.is_paused() {
-                                            this.resume_current_track();
-                                        } else {
-                                            this.pause_current_track();
-                                        }
-                                    }))
-                                    .disabled(self.current_music.is_none()),
-                            )
-                            .child(
-                                Button::new("forward")
-                                    .secondary()
-                                    .flex()
-                                    .flex_1()
-                                    .min_h_0()
-                                    .h_full()
-                                    .icon(Icon::new(IconName::ChevronRight))
-                                    .large()
-                                    .on_click(cx.listener(|this, _event, window, cx| {
-                                        this.stop_current_track();
-                                        this.fetch_values_seek_bar(cx, window);
-                                        let Some(music) = this.next.pop_front() else {
-                                            return;
-                                        };
-                                        let Some(current_music) = this.current_music.take() else {
-                                            return;
-                                        };
-                                        this.prev.push(current_music);
-                                        this.current_music = Some(music);
-                                        cx.notify();
-                                    }))
-                                    .disabled(self.next.is_empty()),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .id("seek-controls")
+                            .id("portrait")
                             .flex()
                             .flex_col()
-                            .w_full()
-                            .h_8()
-                            .gap_2()
-                            .child(Slider::new(&self.seek_bar_state).bg(rgb(0x57AB5A)))
+                            .flex_1()
+                            .min_h_0()
                             .child(
-                                div()
-                                    .flex()
-                                    .flex_row()
-                                    .justify_between()
-                                    .child({
-                                        let total_minutes =
-                                            self.seek_bar_state.read(cx).value().end();
-                                        let minutes = (total_minutes / 60.0).trunc();
-                                        let seconds = total_minutes % 60.0;
-                                        format!("{:02}:{:02.0}", minutes, seconds)
-                                    })
-                                    .child(if let Some(ref music) = self.current_music {
-                                        if let Some(total_duration) = music.total_duration {
-                                            let total_minutes = total_duration.as_secs_f64();
-                                            let minutes = (total_minutes / 60.0).trunc();
-                                            let seconds = total_minutes % 60.0;
-                                            format!("{:02}:{:02.0}", minutes, seconds)
+                                img(Arc::new(Image::from_bytes(
+                                    gpui_kit::ImageFormat::Png,
+                                    if let Some(ref music) = self.current_music {
+                                        if let Some(ref picture) = music.picture {
+                                            picture.to_vec()
                                         } else {
-                                            "-:-".to_string()
+                                            vec![]
                                         }
                                     } else {
-                                        "-:-".to_string()
-                                    }),
+                                        vec![]
+                                    },
+                                )))
+                                .id("image-portrait")
+                                .size_full()
+                                .object_fit(gpui_kit::ObjectFit::Cover)
+                                .flex()
+                                .flex_1()
+                                .min_h_0()
+                                .rounded_lg()
+                                .overflow_hidden()
+                                .bg(rgb(0xFFFFFF)),
+                            )
+                            .child(div().id("music-title").flex().flex_row().child(
+                                div().overflow_hidden().text_ellipsis().child(
+                                    if let Some(ref music) = self.current_music {
+                                        music.title.clone()
+                                    } else {
+                                        "-".to_string()
+                                    },
+                                ),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .id("controls")
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_h_0()
+                            .items_center()
+                            .justify_center()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .id("m-controls")
+                                    .flex()
+                                    .flex_row()
+                                    .w_full()
+                                    .gap_2()
+                                    .h(px(75.))
+                                    .child(
+                                        Button::new("back")
+                                            .secondary()
+                                            .flex()
+                                            .flex_1()
+                                            .min_h_0()
+                                            .h_full()
+                                            .icon(Icon::new(IconName::ChevronLeft))
+                                            .large()
+                                            .on_click(cx.listener(|this, _event, window, cx| {
+                                                this.stop_current_track();
+                                                this.fetch_values_seek_bar(cx, window);
+                                                let Some(music) = this.prev.pop() else {
+                                                    return;
+                                                };
+                                                let Some(current_music) = this.current_music.take()
+                                                else {
+                                                    return;
+                                                };
+                                                this.next.push_front(current_music);
+                                                this.current_music = Some(music);
+                                                cx.notify();
+                                            }))
+                                            .disabled(self.prev.is_empty()),
+                                    )
+                                    .child(
+                                        Button::new("play")
+                                            .secondary()
+                                            .flex()
+                                            .flex_1()
+                                            .min_h_0()
+                                            .h_full()
+                                            .icon(Icon::new(
+                                                match &self.audio_player.player.is_paused() {
+                                                    false => IconName::Pause,
+                                                    true => IconName::Play,
+                                                },
+                                            ))
+                                            .large()
+                                            .on_click(cx.listener(|this, _event, _window, cx| {
+                                                if this.audio_player.player.is_paused()
+                                                    && this.audio_player.player.empty()
+                                                {
+                                                    this.play_current_track(cx);
+                                                } else if this.audio_player.player.is_paused() {
+                                                    this.resume_current_track();
+                                                } else {
+                                                    this.pause_current_track();
+                                                }
+                                            }))
+                                            .disabled(self.current_music.is_none()),
+                                    )
+                                    .child(
+                                        Button::new("forward")
+                                            .secondary()
+                                            .flex()
+                                            .flex_1()
+                                            .min_h_0()
+                                            .h_full()
+                                            .icon(Icon::new(IconName::ChevronRight))
+                                            .large()
+                                            .on_click(cx.listener(|this, _event, window, cx| {
+                                                this.stop_current_track();
+                                                this.fetch_values_seek_bar(cx, window);
+                                                let Some(music) = this.next.pop_front() else {
+                                                    return;
+                                                };
+                                                let Some(current_music) = this.current_music.take()
+                                                else {
+                                                    return;
+                                                };
+                                                this.prev.push(current_music);
+                                                this.current_music = Some(music);
+                                                cx.notify();
+                                            }))
+                                            .disabled(self.next.is_empty()),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .id("seek-controls")
+                                    .flex()
+                                    .flex_col()
+                                    .w_full()
+                                    .h_8()
+                                    .gap_2()
+                                    .child(Slider::new(&self.seek_bar_state).bg(rgb(0x57AB5A)))
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .flex_row()
+                                            .justify_between()
+                                            .child({
+                                                let total_minutes =
+                                                    self.seek_bar_state.read(cx).value().end();
+                                                let minutes = (total_minutes / 60.0).trunc();
+                                                let seconds = total_minutes % 60.0;
+                                                format!("{:02}:{:02.0}", minutes, seconds)
+                                            })
+                                            .child(if let Some(ref music) = self.current_music {
+                                                if let Some(total_duration) = music.total_duration {
+                                                    let total_minutes =
+                                                        total_duration.as_secs_f64();
+                                                    let minutes = (total_minutes / 60.0).trunc();
+                                                    let seconds = total_minutes % 60.0;
+                                                    format!("{:02}:{:02.0}", minutes, seconds)
+                                                } else {
+                                                    "-:-".to_string()
+                                                }
+                                            } else {
+                                                "-:-".to_string()
+                                            }),
+                                    ),
                             ),
+                    )
+                    .child(
+                        div().id("footer").flex().flex_row().child(
+                            Button::new("dir-picker")
+                                .secondary()
+                                .icon(Icon::new(IconName::Folder))
+                                .label("Select directory...")
+                                .on_click(cx.listener(|this, _event, _window, cx| {
+                                    this.select_dir(cx);
+                                }))
+                                .disabled(self.searching),
+                        ),
                     ),
-            )
-            .child(
-                div().id("footer").flex().flex_row().child(
-                    Button::new("dir-picker")
-                        .secondary()
-                        .icon(Icon::new(IconName::Folder))
-                        .label("Select directory...")
-                        .on_click(cx.listener(|this, _event, _window, cx| {
-                            this.select_dir(cx);
-                        }))
-                        .disabled(self.searching),
-                ),
             )
     }
 }
